@@ -185,7 +185,8 @@ jobs:
           $zip = "MCPanelRD-${{ env.VERSION }}-$rev-x86_64.zip"
           Compress-Archive -Path ./MCPanelRD/* -DestinationPath $zip
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash *$zip" | Out-File -Encoding ascii "$zip.sha256"
+          # LF line ending, so `sha256sum -c` reads the file name correctly.
+          [IO.File]::WriteAllText("$PWD/$zip.sha256", "$hash *$zip`n", [Text.Encoding]::ASCII)
           "zip=$zip" >> $env:GITHUB_OUTPUT
           Write-Host "$zip $hash"
 
