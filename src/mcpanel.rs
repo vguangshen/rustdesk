@@ -104,17 +104,19 @@ async fn query_status() -> serde_json::Value {
             return status;
         }
     };
-    status["server_running"] = true.into();
-
+    // The server authorizes a client only after accepting the pipe and drops
+    // rejected ones (different session without elevation, or another exe
+    // path), so the server counts as reachable only once it has answered.
     for name in ["id", "permanent-password-set"] {
         if conn
             .send(&Data::Config((name.to_owned(), None)))
             .await
             .is_err()
         {
-            return status;
+            break;
         }
         if let Ok(Some(Data::Config((key, Some(value))))) = conn.next_timeout(TIMEOUT_MS).await {
+            status["server_running"] = true.into();
             match key.as_str() {
                 "id" => status["id"] = value.into(),
                 "permanent-password-set" => {
@@ -123,6 +125,10 @@ async fn query_status() -> serde_json::Value {
                 _ => {}
             }
         }
+    }
+    if status["server_running"] != true {
+        status["error"] = "the server closed or rejected this connection".into();
+        return status;
     }
 
     if conn.send(&Data::OnlineStatus(None)).await.is_ok() {
