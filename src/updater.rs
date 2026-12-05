@@ -187,6 +187,11 @@ fn start_auto_update_check_(rx_msg: Receiver<UpdateMsg>) {
 }
 
 fn check_update(manually: bool) -> ResultType<()> {
+    // MCPanelRD: MCPanel installs and upgrades this build itself.
+    if crate::mcpanel::APP_NAME == crate::get_app_name() {
+        let _ = manually;
+        return Ok(());
+    }
     // On macOS, auto-update is handled by check_update_as_root() in the service process.
     // The shared check_update() path is only used for manual update checks from the GUI.
     #[cfg(target_os = "macos")]

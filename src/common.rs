@@ -1177,6 +1177,11 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    // MCPanelRD: updates are delivered by MCPanel. Never post the device
+    // fingerprint to api.rustdesk.com/version/latest.
+    if crate::mcpanel::APP_NAME == crate::get_app_name() {
+        return Ok(());
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -2507,6 +2512,12 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    // MCPanelRD: branding and defaults are compiled in. A signed custom.txt
+    // next to the exe must not be able to rename or reconfigure the build.
+    crate::mcpanel::apply();
+    if crate::mcpanel::APP_NAME == crate::get_app_name() {
+        return;
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
