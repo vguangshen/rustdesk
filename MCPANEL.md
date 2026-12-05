@@ -29,6 +29,9 @@ from the commit named in its release notes:
 - `src/common.rs`: `load_custom_client()` applies the MCPanel settings and
   ignores `custom.txt`; `do_check_software_update()` never contacts
   api.rustdesk.com.
+- `src/mcpanel.rs`, `src/core_main.rs`: `--mcpanel-status` prints one JSON line
+  (server running, ID, rendezvous online state, permanent password set,
+  number of controlled sessions) for MCPanel to poll.
 - `src/updater.rs`: the built-in auto-updater is disabled (MCPanel delivers
   updates).
 - `src/platform/windows.rs`: server settings encoded in the exe file name are

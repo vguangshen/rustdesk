@@ -5,7 +5,7 @@
 // AGPL-3.0. Modified for MCPanel; see MCPANEL.md for the list of changes and
 // SOURCE_URL for the corresponding source of every published build.
 
-use hbb_common::config;
+use hbb_common::{config, tokio};
 
 /// Drives the service name, exe name, install directory, config directory and
 /// IPC pipe names (\\.\pipe\MCPanelRD\query...).
@@ -69,4 +69,80 @@ pub fn apply() {
     if option_env!("MCPANEL_API_SERVER").map_or(true, |v| v.trim().is_empty()) {
         builtin.insert("register-device".to_owned(), "N".to_owned());
     }
+}
+
+/// `MCPanelRD.exe --mcpanel-status`: prints one JSON line describing the
+/// running server for MCPanel, e.g.
+/// `{"server_running":true,"id":"123456789","online":true,...}`.
+/// Exit code 0 when the server answered, 1 when it could not be reached.
+pub fn print_status() -> i32 {
+    let status = query_status();
+    let running = status["server_running"].as_bool().unwrap_or(false);
+    println!("{}", status);
+    if running {
+        0
+    } else {
+        1
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn query_status() -> serde_json::Value {
+    use crate::ipc::Data;
+
+    const TIMEOUT_MS: u64 = 1_000;
+    let mut status = serde_json::json!({
+        "server_running": false,
+        "app_name": APP_NAME,
+        "version": crate::VERSION,
+        "source": SOURCE_URL,
+    });
+    let mut conn = match crate::ipc::connect(TIMEOUT_MS, "").await {
+        Ok(conn) => conn,
+        Err(err) => {
+            status["error"] = err.to_string().into();
+            return status;
+        }
+    };
+    status["server_running"] = true.into();
+
+    for name in ["id", "permanent-password-set"] {
+        if conn
+            .send(&Data::Config((name.to_owned(), None)))
+            .await
+            .is_err()
+        {
+            return status;
+        }
+        if let Ok(Some(Data::Config((key, Some(value))))) = conn.next_timeout(TIMEOUT_MS).await {
+            match key.as_str() {
+                "id" => status["id"] = value.into(),
+                "permanent-password-set" => {
+                    status["permanent_password_set"] = (value.trim() == "Y").into()
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if conn.send(&Data::OnlineStatus(None)).await.is_ok() {
+        if let Ok(Some(Data::OnlineStatus(Some((state, key_confirmed))))) =
+            conn.next_timeout(TIMEOUT_MS).await
+        {
+            // Rendezvous state: >0 registered, 0 connecting, <0 offline.
+            status["online"] = (state > 0).into();
+            status["online_state"] = state.into();
+            status["key_confirmed"] = key_confirmed.into();
+        }
+    }
+
+    #[cfg(windows)]
+    if conn.send(&Data::ControlledSessionCount(0)).await.is_ok() {
+        if let Ok(Some(Data::ControlledSessionCount(count))) = conn.next_timeout(TIMEOUT_MS).await
+        {
+            status["controlled_sessions"] = count.into();
+        }
+    }
+
+    status
 }
