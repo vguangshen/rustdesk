@@ -38,4 +38,6 @@ from the commit named in its release notes:
   ignored.
 - `flutter/windows/CMakeLists.txt`, `flutter/windows/runner/Runner.rc`: exe
   name `MCPanelRD.exe` and version-resource strings.
+- `flutter/windows/runner/main.cpp`: an empty command-line argument (used by
+  `--option <key> ""` to clear an option) no longer aborts the process.
 - `.github/workflows/mcpanel-windows.yml` (new): Windows x64 build and release.

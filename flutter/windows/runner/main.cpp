@@ -51,7 +51,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       GetCommandLineArguments();
   // Remove possible trailing whitespace from command line arguments
   for (auto& argument : command_line_arguments) {
-    argument.erase(argument.find_last_not_of(" \n\r\t"));
+    // MCPanel: an empty or all-whitespace argument (e.g. `--option key ""` to
+    // clear an option) made erase(npos) throw and abort the process.
+    const auto last = argument.find_last_not_of(" \n\r\t");
+    if (last == std::string::npos) {
+      argument.clear();
+    } else {
+      argument.erase(last);
+    }
   }
 
   int args_len = 0;
