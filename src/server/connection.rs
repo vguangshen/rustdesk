@@ -450,6 +450,9 @@ pub struct Connection {
     tx_post_seq: mpsc::UnboundedSender<(String, Value)>,
     conn_audit_primary_auth: ConnAuditPrimaryAuth,
     conn_audit_two_factor: ConnAuditTwoFactor,
+    /// MCPanel remote link: the link key this connection signed in with; the
+    /// session ends once the link is cleared, replaced or expires.
+    mcpanel_link_key: Option<String>,
     // Tracks read job IDs delegated to CM process.
     // When a read job is delegated to CM (via FS::ReadFile), the job id is added here.
     // Used to filter stale responses (FileBlockFromCM, FileReadDone, etc.) for
@@ -662,6 +665,7 @@ impl Connection {
             terminal_generic_service: None,
             conn_audit_primary_auth: ConnAuditPrimaryAuth::None,
             conn_audit_two_factor: ConnAuditTwoFactor::None,
+            mcpanel_link_key: None,
         };
         let addr = hbb_common::try_into_v4(addr);
         if !conn.on_open(addr).await {
@@ -1170,6 +1174,14 @@ impl Connection {
                     }
                 }
                 _ = second_timer.tick() => {
+                    let link_ended = conn.mcpanel_link_key.as_ref().map_or(false, |key| {
+                        crate::mcpanel::active_link_key().as_ref() != Some(key)
+                    });
+                    if link_ended {
+                        conn.send_close_reason_no_retry("The remote link has ended").await;
+                        conn.on_close("MCPanel remote link ended", true).await;
+                        break;
+                    }
                     #[cfg(windows)]
                     conn.portable_check();
                     raii::AuthedConnID::check_wake_lock_on_setting_changed();
@@ -2619,6 +2631,15 @@ impl Connection {
     }
 
     fn validate_password(&mut self, allow_permanent_password: bool) -> bool {
+        // MCPanel remote link: the page opened from the link signs in with its key.
+        if let Some(key) = crate::mcpanel::active_link_key() {
+            if self.validate_password_plain(&key) {
+                self.set_conn_audit_primary_auth(ConnAuditPrimaryAuth::TemporaryPassword);
+                log::info!("Signed in with the MCPanel remote link, ip={}", self.ip);
+                self.mcpanel_link_key = Some(key);
+                return true;
+            }
+        }
         if password::temporary_enabled() {
             let password = password::temporary_password();
             if self.validate_password_plain(&password) {

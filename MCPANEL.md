@@ -32,6 +32,12 @@ from the commit named in its release notes:
 - `src/mcpanel.rs`, `src/core_main.rs`: `--mcpanel-status` prints one JSON line
   (server running, ID, rendezvous online state, permanent password set,
   number of controlled sessions) for MCPanel to poll.
+- `src/mcpanel.rs`, `src/server/connection.rs`: remote link. While the
+  `mcpanel-link` option holds `<key>:<expiry unix seconds>` (set by MCPanel
+  with `--option`), the key is accepted as a password, so the web page opened
+  from the link or its QR code signs in without asking anything. Sessions
+  opened with a key end within a second once the option is cleared, replaced
+  or expires. The permanent password and the native client are unchanged.
 - `src/updater.rs`: the built-in auto-updater is disabled (MCPanel delivers
   updates).
 - `src/platform/windows.rs`: server settings encoded in the exe file name are

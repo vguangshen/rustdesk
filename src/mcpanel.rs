@@ -71,6 +71,55 @@ pub fn apply() {
     }
 }
 
+/// Remote link (link / QR code access from a browser). MCPanel writes
+/// `<key>:<expiry unix seconds>` with `--option mcpanel-link <value>` and clears
+/// it with an empty value. While it is unexpired, the key is accepted as a
+/// password, so the web page signs in without asking anything; the permanent
+/// password and the native client keep working unchanged. One link at a time:
+/// replacing or clearing the option ends the sessions opened with the old key.
+pub const LINK_OPTION: &str = "mcpanel-link";
+
+/// Shorter keys are refused, so a mistyped value can never open the device.
+const LINK_KEY_MIN_LEN: usize = 16;
+
+/// The key of the active link, or None when there is none or it has expired.
+pub fn active_link_key() -> Option<String> {
+    parse_link(
+        &config::Config::get_option(LINK_OPTION),
+        hbb_common::get_time() / 1000,
+    )
+}
+
+fn parse_link(value: &str, now_secs: i64) -> Option<String> {
+    let (key, expiry) = value.trim().rsplit_once(':')?;
+    let expiry: i64 = expiry.trim().parse().ok()?;
+    if key.len() < LINK_KEY_MIN_LEN || key.contains(char::is_whitespace) || now_secs >= expiry {
+        return None;
+    }
+    Some(key.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_link;
+
+    const KEY: &str = "AbCdEfGhIjKlMnOpQrSt";
+
+    #[test]
+    fn accepts_an_unexpired_link() {
+        assert_eq!(parse_link(&format!("{KEY}:2000"), 1999).as_deref(), Some(KEY));
+    }
+
+    #[test]
+    fn refuses_expired_empty_short_or_malformed_links() {
+        assert_eq!(parse_link(&format!("{KEY}:2000"), 2000), None);
+        assert_eq!(parse_link("", 0), None);
+        assert_eq!(parse_link("short:2000", 0), None);
+        assert_eq!(parse_link(KEY, 0), None);
+        assert_eq!(parse_link(&format!("{KEY}:never"), 0), None);
+    }
+}
+
 /// `MCPanelRD.exe --mcpanel-status`: prints one JSON line describing the
 /// running server for MCPanel, e.g.
 /// `{"server_running":true,"id":"123456789","online":true,...}`.
@@ -96,6 +145,8 @@ async fn query_status() -> serde_json::Value {
         "app_name": APP_NAME,
         "version": crate::VERSION,
         "source": SOURCE_URL,
+        // This build understands the mcpanel-link option (remote link / QR code).
+        "remote_link": true,
     });
     let mut conn = match crate::ipc::connect(TIMEOUT_MS, "").await {
         Ok(conn) => conn,
